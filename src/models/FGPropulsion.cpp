@@ -59,6 +59,7 @@ INCLUDES
 #include "models/propulsion/FGTurboProp.h"
 #include "models/propulsion/FGTank.h"
 #include "models/propulsion/FGBrushLessDCMotor.h"
+#include "models/FGFCS.h"
 
 
 using namespace std;
@@ -318,25 +319,32 @@ void FGPropulsion::InitRunning(int n)
   if (n >= 0) { // A specific engine is supposed to be initialized
 
     if (n >= (int)GetNumEngines() ) {
-      throw(string("Tried to initialize a non-existent engine!"));
+      LogException err(FDMExec->GetLogger());
+      err << "Tried to initialize a non-existent engine!";
+      throw err;
     }
 
-    in.ThrottleCmd[n] = in.ThrottlePos[n] = 1; // Set the throttle command and position
-    in.MixtureCmd[n] = in.MixturePos[n] = 1;   // Set the mixture command and position
-
-    GetEngine(n)->InitRunning();
-    GetSteadyState();
+    SetEngineRunning(n);
 
   } else if (n < 0) { // -1 refers to "All Engines"
 
     for (unsigned int i=0; i<GetNumEngines(); i++) {
-      in.ThrottleCmd[i] = in.ThrottlePos[i] = 1; // Set the throttle command and position
-      in.MixtureCmd[i] = in.MixturePos[i] = 1;   // Set the mixture command and position
-      GetEngine(i)->InitRunning();
+      SetEngineRunning(i);
     }
-
-    GetSteadyState();
   }
+
+  GetSteadyState();
+}
+
+//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+void FGPropulsion::SetEngineRunning(int engineIndex)
+{
+  in.ThrottleCmd[engineIndex] = in.ThrottlePos[engineIndex] = 1; // Set the throttle command and position
+  in.MixtureCmd[engineIndex] = in.MixturePos[engineIndex] = 1;   // Set the mixture command and position
+  FDMExec->GetFCS()->SetMixturePos(engineIndex, 1);    // Also set FCS values
+  FDMExec->GetFCS()->SetMixtureCmd(engineIndex, 1);
+  GetEngine(engineIndex)->InitRunning();
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -384,8 +392,16 @@ bool FGPropulsion::Load(Element* el)
     try {
       // Locate the thruster definition
       Element* thruster_element = engine_element->FindElement("thruster");
-      if (!thruster_element || !ModelLoader.Open(thruster_element))
-        throw("No thruster definition supplied with engine definition.");
+      if (!thruster_element) {
+        XMLLogException err(FDMExec->GetLogger(), engine_element);
+        err << "No thruster definition supplied with engine definition.";
+        throw err;
+      }
+      if (!ModelLoader.Open(thruster_element)) {
+        XMLLogException err(FDMExec->GetLogger(), thruster_element);
+        err << "Cannot open the thruster element.";
+        throw err;
+      }
 
       if (engine_element->FindElement("piston_engine")) {
         Element *element = engine_element->FindElement("piston_engine");
@@ -411,9 +427,17 @@ bool FGPropulsion::Load(Element* el)
         log << " Unknown engine type\n";
         return false;
       }
-    } catch (std::string& str) {
-      FGXMLLogging log(FDMExec->GetLogger(), engine_element, LogLevel::ERROR);
-      log << "\n" << LogFormat::RED << str << LogFormat::RESET << "\n";
+    } catch (XMLLogException& err) {
+      err << "Cannot load " << Name << "\n";
+      return false;
+    } catch (LogException& e) {
+      XMLLogException err(e, engine_element);
+      err << "Cannot load " << Name << "\n";
+      return false;
+    } catch (const BaseException& e) {
+      FGXMLLogging err(FDMExec->GetLogger(), engine_element, LogLevel::FATAL);
+      err << "\n" << LogFormat::RED << e.what() << LogFormat::RESET
+          << "\nCannot load " << Name << "\n";
       return false;
     }
 
@@ -796,8 +820,6 @@ void FGPropulsion::SetFuelFreeze(bool f)
 
 void FGPropulsion::bind(void)
 {
-  typedef int (FGPropulsion::*iPMF)(void) const;
-  typedef bool (FGPropulsion::*bPMF)(void) const;
   bool HavePistonEngine = false;
   bool HaveTurboEngine = false;
 
@@ -807,7 +829,8 @@ void FGPropulsion::bind(void)
     if (!HaveTurboEngine && engine->GetType() == FGEngine::etTurboprop) HaveTurboEngine = true;
   }
 
-  PropertyManager->Tie("propulsion/set-running", this, (iPMF)nullptr, &FGPropulsion::InitRunning);
+  PropertyManager->Tie<FGPropulsion, int>("propulsion/set-running", this, nullptr,
+                                          &FGPropulsion::InitRunning);
   if (HaveTurboEngine) {
     PropertyManager->Tie("propulsion/starter_cmd", this, &FGPropulsion::GetStarter, &FGPropulsion::SetStarter);
     PropertyManager->Tie("propulsion/cutoff_cmd", this,  &FGPropulsion::GetCutoff, &FGPropulsion::SetCutoff);
@@ -815,7 +838,8 @@ void FGPropulsion::bind(void)
 
   if (HavePistonEngine) {
     PropertyManager->Tie("propulsion/starter_cmd", this, &FGPropulsion::GetStarter, &FGPropulsion::SetStarter);
-    PropertyManager->Tie("propulsion/magneto_cmd", this, (iPMF)nullptr, &FGPropulsion::SetMagnetos);
+    PropertyManager->Tie<FGPropulsion, int>("propulsion/magneto_cmd", this,
+                                            nullptr, &FGPropulsion::SetMagnetos);
   }
 
   PropertyManager->Tie("propulsion/active_engine", this, &FGPropulsion::GetActiveEngine,
@@ -830,7 +854,8 @@ void FGPropulsion::bind(void)
   PropertyManager->Tie("propulsion/total-oxidizer-lbs", &TotalOxidizerQuantity);
   PropertyManager->Tie("propulsion/refuel", &refuel);
   PropertyManager->Tie("propulsion/fuel_dump", &dump);
-  PropertyManager->Tie("propulsion/fuel_freeze", this, (bPMF)nullptr, &FGPropulsion::SetFuelFreeze);
+  PropertyManager->Tie<FGPropulsion, bool>("propulsion/fuel_freeze", this,
+                                           nullptr, &FGPropulsion::SetFuelFreeze);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

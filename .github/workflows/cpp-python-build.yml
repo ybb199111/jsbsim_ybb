@@ -97,11 +97,11 @@ jobs:
           path: |
             ~/.cache/pip
             build/Testing/Temporary/CTestCostData.txt
-          key: ${{ runner.os }}-3.8-${{ hashFiles('tests/CMakeLists.txt', 'python/requirements.txt') }}
-      - name: Set up Python 3.8
+          key: ${{ runner.os }}-3.9-${{ hashFiles('tests/CMakeLists.txt', 'python/requirements.txt') }}
+      - name: Set up Python 3.9
         uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
+          python-version: '3.9'
       - name: Install Python packages
         run: |
           pip install -r python/requirements.txt
@@ -236,7 +236,7 @@ jobs:
   Windows-MinGW:
     name: C/C++ build (MinGW)
     needs: XML-validation
-    runs-on: windows-2019
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
@@ -287,7 +287,7 @@ jobs:
   Windows-MSVC:
     name: C/C++ build (MSVC)
     needs: XML-validation
-    runs-on: windows-2019
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
@@ -303,11 +303,11 @@ jobs:
           path: |
             ~\AppData\Local\pip\Cache
             build\Testing\Temporary\CTestCostData.txt
-          key: ${{ runner.os }}-3.8-${{ hashFiles('tests\CMakeLists.txt', 'python\requirements.txt') }}
-      - name: Set up Python 3.8
+          key: ${{ runner.os }}-3.9-${{ hashFiles('tests\CMakeLists.txt', 'python\requirements.txt') }}
+      - name: Set up Python 3.9
         uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
+          python-version: '3.9'
       - name: Install Python packages
         run: pip install -r python/requirements.txt
       - name: Checkout CxxTest
@@ -373,7 +373,7 @@ jobs:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))
     name: Build Windows installer
     needs: Matlab-SFunction
-    runs-on: windows-2019
+    runs-on: windows-2022
     steps:
       - name: Checkout JSBSim
         uses: actions/checkout@v4
@@ -439,7 +439,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-13]
-        python-version: [3.8]
+        python-version: [3.9]
         include:
           - os: macos-14
             python-version: '3.10'
@@ -463,7 +463,7 @@ jobs:
       - name: Install Python packages
         run: |
           pip install -r python/requirements.txt
-          pip install build mypy
+          pip install build lark
       - name: Set up Julia
         uses: julia-actions/setup-julia@v2
       - name: Install & Configure Doxygen
@@ -488,7 +488,7 @@ jobs:
           mkdir -p build && cd build
           julia -e "import Pkg;Pkg.add(\"CxxWrap\")"
           export CXXWRAP_PREFIX_PATH=`julia -e "using CxxWrap;print(CxxWrap.prefix_path())"`
-          cmake -DCMAKE_INCLUDE_PATH=$PWD/../cxxtest -DBUILD_JULIA_PACKAGE=ON -DCYTHON_FLAGS="-X embedsignature=True" -DCMAKE_PREFIX_PATH=$CXXWRAP_PREFIX_PATH -DCMAKE_C_FLAGS_DEBUG="-g -O2 -fno-fast-math" -DCMAKE_CXX_FLAGS_DEBUG="-g -O2 -fno-fast-math" -DCMAKE_BUILD_TYPE=Debug ..
+          cmake -DCMAKE_INCLUDE_PATH=$PWD/../cxxtest -DBUILD_JULIA_PACKAGE=ON -DCMAKE_PREFIX_PATH=$CXXWRAP_PREFIX_PATH -DCMAKE_C_FLAGS_DEBUG="-g -O2 -fno-fast-math" -DCMAKE_CXX_FLAGS_DEBUG="-g -O2 -fno-fast-math" -DCMAKE_BUILD_TYPE=Debug ..
       - name: Build JSBSim
         working-directory: build
         run: make --jobs=$(sysctl -n hw.logicalcpu)
@@ -497,15 +497,14 @@ jobs:
         run: ctest --parallel $(sysctl -n hw.logicalcpu) --output-on-failure
       - name: Build the source package for Python
         if: env.release == 'true' && matrix.os == 'macos-13'
-        working-directory: build/tests
+        working-directory: build/python
         run: |
-          echo "::group::Build the type hints stubs"
-          stubgen -p jsbsim -o ../python
+          echo "::group::Generate the type hints stub"
+          python ../../python/pyxstubgen.py --pyxfile=_jsbsim.pyx --output=jsbsim/_jsbsim.pyi
+          touch jsbsim/py.typed
           echo "::endgroup::"
 
           echo "::group::Build the source package"
-          cd ../python
-          touch jsbsim/py.typed
           rm -f _jsbsim.cxx  # Make sure that jsbsim.cxx is not stored in the source distribution
           python -m build --sdist
           echo "::endgroup::"
@@ -549,16 +548,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: [3.8]
-        include:
-          - python-version: 3.9
-            os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Set up Python
+      - name: Set up Python 3.9
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: '3.9'
       - name: Install Python packages
         run: pip install -U cython 'numpy>=1.20' mypy
       - name: Download source package
@@ -596,15 +591,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-13, windows-2019]
+        os: [ubuntu-latest, macos-13, windows-2022]
 
     steps:
       - name: Checkout JSBSim
         uses: actions/checkout@v4
-      - name: Set up Python 3.8
+      - name: Set up Python 3.9
         uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
+          python-version: '3.9'
       - name: Install Python packages
         run: pip install -U cython 'numpy>=1.20' mypy
       - name: Install Doxygen (Linux)
@@ -660,7 +655,7 @@ jobs:
           Copy-Item -Path .\JSBSim-*\jsbsim\*.pyi -Destination ..\..\build\python\jsbsim
           echo "::endgroup::"
       - name: Build wheels
-        uses: pypa/cibuildwheel@v2.19
+        uses: pypa/cibuildwheel@v2.23
         env:
           CIBW_BEFORE_ALL_LINUX: |
             cd build
@@ -812,10 +807,10 @@ jobs:
           find . -type f -name *.deb -exec cp {} GH_release/. \;
 
       # PyPI deployment
-      - name: Set up Python 3.8
+      - name: Set up Python 3.9
         uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
+          python-version: '3.9'
       - name: PyPI deployment
         uses: pypa/gh-action-pypi-publish@release/v1
 
@@ -840,12 +835,12 @@ jobs:
             JSBSim version ${{ env.VERSION }}
 
             ## Release files
-            - Windows 64 bits
-              - `JSBSim-${{ env.VERSION }}-setup.exe` (Windows installer compiled with Microsoft ${{ env.MSVC_VERSION }})
-            - Ubuntu Focal 20.04 and Jammy 22.04 - amd64
-              - `*.deb` (Debian packages)
-            - Python wheel packages can be installed from [PyPI](https://pypi.org/project/JSBSim/) with the command `pip install jsbsim` or `pip install --upgrade jsbsim` when JSBSim is already installed on your system.
-            - Conda packages are available from [conda-forge](https://anaconda.org/conda-forge/jsbsim). To install this package with conda run: `conda install -c conda-forge jsbsim`
+            - Windows (64-bit)
+              - `JSBSim-${{ env.VERSION }}-setup.exe` — Windows installer compiled with Microsoft ${{ env.MSVC_VERSION }}
+            - Ubuntu Jammy 22.04 and Noble 24.04 (amd64)
+              - `*.deb` — Debian packages
+            - Python wheel packages are available on [PyPI](https://pypi.org/project/JSBSim/) and can be installed using `pip install jsbsim`. To upgrade an existing installation, use `pip install --upgrade jsbsim`.
+            - Conda packages are available from [conda-forge](https://anaconda.org/conda-forge/jsbsim). To install via conda, run `conda install -c conda-forge jsbsim`
 
             ## Changelog
           prerelease: false
@@ -927,10 +922,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install doxygen graphviz
-      - name: Set up Python 3.8
+      - name: Set up Python 3.9
         uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
+          python-version: '3.9'
       - name: Install Python packages
         run: pip install -U 'numpy>=1.20' sphinx cython
       - name: Checkout JSBSim

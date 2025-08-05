@@ -78,6 +78,7 @@ FGTurbine::FGTurbine(FGFDMExec* exec, Element *el, int engine_number, struct Inp
   InjectionTimer = InjWaterNorm = 0.0;
   EPR = 1.0;
   disableWindmill = false;
+  ThrottlePos = 0.0;
 
   Load(exec, el);
   Debug(0);
@@ -163,6 +164,7 @@ void FGTurbine::Calculate(void)
     default: thrust = Off();
   }
 
+  LoadThrusterInputs();
   Thruster->Calculate(thrust); // allow thruster to modify thrust (i.e. reversing)
 
   RunPostFunctions();
@@ -389,7 +391,7 @@ double FGTurbine::CalcFuelNeed(void)
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-double FGTurbine::GetPowerAvailable(void) {
+double FGTurbine::GetPowerAvailable(void) const {
   if( ThrottlePos <= 0.77 )
     return 64.94*ThrottlePos;
   else
